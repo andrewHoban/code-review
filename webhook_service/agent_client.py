@@ -61,6 +61,7 @@ class AgentEngineClient:
         try:
             logger.info("Calling Agent Engine for code review")
             message_payload = json.dumps(review_context)
+            logger.info(f"[DIAG] Payload keys: {list(review_context.keys())}")
             logger.debug(
                 f"Payload size: {len(message_payload.encode('utf-8')):,} bytes"
             )
@@ -138,6 +139,12 @@ class AgentEngineClient:
                     ):
                         all_state_deltas.update(chunk.actions.state_delta)
 
+            logger.info(f"[DIAG] Total chunks received: {len(response_chunks)}")
+            logger.info(f"[DIAG] State delta keys: {list(all_state_deltas.keys())}")
+            logger.info(
+                f"[DIAG] code_review_output present: {'code_review_output' in all_state_deltas}"
+            )
+
             # Extract and validate output
             if "code_review_output" not in all_state_deltas:
                 raise Exception(
@@ -150,6 +157,9 @@ class AgentEngineClient:
             try:
                 validated = SimpleReviewOutput(**output)
                 logger.info("Successfully validated agent output schema")
+                logger.info(
+                    f"[DIAG] markdown_review length: {len(validated.markdown_review)} chars"
+                )
                 # Return simple structure for CommentPoster
                 return {"markdown_review": validated.markdown_review}
             except Exception as e:

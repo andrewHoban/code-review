@@ -55,13 +55,22 @@ class CommentPoster:
 
             # Get markdown review text
             markdown_review = review_response.get("markdown_review", "")
+            logger.info(
+                f"[DIAG] markdown_review received: {len(markdown_review) if markdown_review else 0} chars"
+            )
 
             if not markdown_review:
                 raise ValueError("No markdown_review in response")
 
             # Post as single comment
-            pr.create_issue_comment(markdown_review)
-            logger.info("Posted review comment")
+            try:
+                pr.create_issue_comment(markdown_review)
+                logger.info("[DIAG] GitHub API: comment posted successfully")
+            except Exception as github_error:
+                logger.error(
+                    f"[DIAG] GitHub API failed: {type(github_error).__name__}: {github_error}"
+                )
+                raise
 
         except Exception as e:
             logger.error(f"Error posting review: {e}", exc_info=True)
