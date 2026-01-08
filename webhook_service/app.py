@@ -19,6 +19,8 @@ import hmac
 import json
 import logging
 import os
+import time
+from typing import Any
 
 from agent_client import AgentEngineClient
 from comment_poster import CommentPoster
@@ -83,7 +85,7 @@ def verify_webhook_signature(payload_body: bytes, signature_header: str | None) 
 
 
 @app.route("/webhook", methods=["POST"])
-def webhook_handler():
+def webhook_handler() -> tuple[Any, int]:
     """Handle incoming webhook events from GitHub."""
     # Verify signature
     signature = request.headers.get("X-Hub-Signature-256")
@@ -170,7 +172,8 @@ def webhook_handler():
                 if not github_client:
                     raise ValueError("GitHub client not initialized")
 
-                # Load repository configuration
+                # Phase 1: Config loading
+                phase_start = time.time()
                 if config_loader:
                     base_branch = (
                         payload.get("pull_request", {})
@@ -185,7 +188,12 @@ def webhook_handler():
                     if not repo_config.get("enabled", True):
                         logger.info(f"Reviews disabled for {repo_full_name}")
                         return jsonify({"status": "skipped - reviews disabled"}), 200
+                logger.info(
+                    f"[TIMING] Config loaded in {time.time() - phase_start:.2f}s"
+                )
 
+                # Phase 2: Context extraction
+                phase_start = time.time()
                 review_context = extract_review_context(
                     installation_id,
                     repo_full_name,
@@ -193,22 +201,27 @@ def webhook_handler():
                     payload.get("pull_request", {}),
                     github_client,
                 )
-
+                logger.info(
+                    f"[TIMING] Context extracted in {time.time() - phase_start:.2f}s"
+                )
                 logger.info(
                     f"Context extracted: {len(review_context['review_context']['changed_files'])} files"
                 )
 
-                # Call Agent Engine
+                # Phase 3: Agent call
                 if not agent_client:
                     raise ValueError("Agent Engine client not initialized")
-
+                phase_start = time.time()
                 logger.info(f"Calling Agent Engine for PR {repo_full_name}#{pr_number}")
                 review_response = agent_client.review_pr(review_context)
+                logger.info(
+                    f"[TIMING] Agent call completed in {time.time() - phase_start:.2f}s"
+                )
 
-                # Post comments
+                # Phase 4: Comment posting
                 if not comment_poster:
                     raise ValueError("Comment poster not initialized")
-
+                phase_start = time.time()
                 logger.info("Posting review comments")
                 comment_poster.post_review(
                     installation_id,
@@ -216,18 +229,24 @@ def webhook_handler():
                     pr_number,
                     review_response,
                 )
+                logger.info(
+                    f"[TIMING] Comment posted in {time.time() - phase_start:.2f}s"
+                )
 
                 logger.info(f"Review completed for PR {repo_full_name}#{pr_number}")
 
             except Exception as e:
-                logger.error(f"Error processing PR: {e}", exc_info=True)
+                logger.error(
+                    f"[DIAG] Error in PR processing: {type(e).__name__}: {e}",
+                    exc_info=True,
+                )
                 return jsonify({"error": str(e)}), 500
 
     return jsonify({"status": "processed"}), 200
 
 
 @app.route("/health", methods=["GET"])
-def health_check():
+def health_check() -> tuple[Any, int]:
     """Health check endpoint for Cloud Run."""
     return jsonify({"status": "healthy"}), 200
 
